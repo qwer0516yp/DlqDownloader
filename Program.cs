@@ -92,22 +92,32 @@ internal static class Program
         FileInfo  output,
         int       maxMessages)
     {
-        // Build the DLQ entity path
-        string dlqPath = queue is not null
-            ? ServiceBusAdministrationClient.GetDeadLetterSubQueueName(queue)
-            : ServiceBusAdministrationClient.GetDeadLetterSubQueueName(
-                $"{topic}/subscriptions/{subscription}");
+        // Build a display name for logging
+        string displayPath = queue is not null
+            ? $"{queue}/$DeadLetterQueue"
+            : $"{topic}/subscriptions/{subscription}/$DeadLetterQueue";
 
-        Console.WriteLine($"Connecting to Dead Letter Queue: {dlqPath}");
+        Console.WriteLine($"Connecting to Dead Letter Queue: {displayPath}");
 
         await using var client   = new ServiceBusClient(connectionString);
-        await using var receiver = client.CreateReceiver(
-            dlqPath,
-            new ServiceBusReceiverOptions
-            {
-                ReceiveMode = ServiceBusReceiveMode.PeekLock,   // Never auto-complete
-                SubQueue    = SubQueue.DeadLetter
-            });
+
+        // Use the SDK's native SubQueue.DeadLetter support — no need to build the path manually
+        await using var receiver = queue is not null
+            ? client.CreateReceiver(
+                queue,
+                new ServiceBusReceiverOptions
+                {
+                    ReceiveMode = ServiceBusReceiveMode.PeekLock,
+                    SubQueue    = SubQueue.DeadLetter
+                })
+            : client.CreateReceiver(
+                topic!,
+                subscription!,
+                new ServiceBusReceiverOptions
+                {
+                    ReceiveMode = ServiceBusReceiveMode.PeekLock,
+                    SubQueue    = SubQueue.DeadLetter
+                });
 
         var allMessages = new List<DlqMessageRecord>();
         int batch       = 100;    // max per Peek call
